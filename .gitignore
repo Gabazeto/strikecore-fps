@@ -1,0 +1,11 @@
+node_modules/
+dist/
+instalação/
+*.log
+*.exe
+*.msi
+*.blockmap
+.DS_Store
+Thumbs.db
+.env
+CONECTAR

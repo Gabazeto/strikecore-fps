@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STRIKECORE — Tactical Arena FPS</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Three.js e addons locais para o jogo funcionar offline -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+
+  <!-- Cliente Socket.io (carregado automaticamente quando servido pelo Node.js; falha silenciosamente no modo solo offline) -->
+  <script src="/socket.io/socket.io.js" onerror="window.__socketIoUnavailable = true;"></script>
+</head>
+<body>
+  <!-- Canvas WebGL 3D em tela cheia -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Vignette de dano -->
+  <div id="damage-overlay" class="damage-overlay"></div>
+
+  <!-- Clarão de Flashbang -->
+  <div id="flash-overlay" class="flash-overlay"></div>
+
+  <!-- Overlay de Luneta (Scope da Sniper AWP-X) -->
+  <div id="sniper-scope-overlay" class="sniper-scope hidden" aria-hidden="true">
+    <div class="scope-ring">
+      <div class="scope-line-h"></div>
+      <div class="scope-line-v"></div>
+      <div class="scope-ticks-h"></div>
+      <div class="scope-ticks-v"></div>
+      <div class="scope-dot"></div>
+      <span class="scope-zoom-tag" id="scope-zoom-tag">4× • SCROLL ZOOM</span>
+    </div>
+  </div>
+
+  <!-- Faixa limpa de Killcam (5 segundos) -->
+  <div id="killcam-bar" class="killcam-bar hidden">
+    <div class="kc-tag">KILLCAM</div>
+    <div class="kc-info">
+      <div class="kc-title">ELIMINADO POR <strong id="kc-killer">Bot</strong></div>
+      <div class="kc-sub">Arma: <span id="kc-weapon">M4-T</span> • Respawn em <strong id="kc-countdown">5</strong>s</div>
+    </div>
+  </div>
+
+  <!-- LAUNCHER / TELA DE ATUALIZAÇÃO AUTOMÁTICA (Desktop Electron) -->
+  <div id="launcher-screen" class="launcher-screen hidden">
+    <div class="launcher-card">
+      <div class="brand">
+        <span class="brand-tag">LAUNCHER • <span id="launcher-version">v2.0.0</span></span>
+        <h1>STRIKE<span>CORE</span></h1>
+      </div>
+
+      <div class="launcher-status-box">
+        <div class="launcher-status-row">
+          <div id="launcher-spinner" class="launcher-spinner"></div>
+          <span id="launcher-status-text">Verificando atualizações...</span>
+        </div>
+
+        <div id="launcher-progress-wrap" class="launcher-progress-wrap hidden">
+          <div class="launcher-progress-bg">
+            <div id="launcher-progress-fill" class="launcher-progress-fill"></div>
+          </div>
+          <div class="launcher-progress-meta">
+            <span id="launcher-progress-pct">0%</span>
+            <span id="launcher-progress-detail">0.0 MB / 0.0 MB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD minimalista e limpo -->
+  <div id="hud" class="hud hidden">
+    <!-- Topo Esquerdo: apenas código da sala quando em multiplayer -->
+    <div class="hud-top-left">
+      <div class="hud-pill hidden" id="hud-room-pill">
+        <strong id="hud-room-code">-----</strong>
+        <button id="btn-copy-room" class="btn-icon-mini" title="Copiar código">⧉</button>
+      </div>
+      <span class="hidden" id="hud-mode-badge">FFA</span>
+      <span class="hidden" id="hud-ping-pill"><span id="hud-ping">0</span></span>
+    </div>
+
+    <!-- Topo Centro: Tempo da partida (+ placar mínimo de times quando aplicável) -->
+    <div id="match-top-bar" class="match-top-min">
+      <div id="blue-roster" class="roster blue"></div>
+      <strong id="score-blue" class="min-score blue hidden">0</strong>
+      <div class="round-center-min">
+        <div id="round-timer" class="round-timer-min">05:00</div>
+        <div id="bomb-status-tag" class="bomb-status-tag hidden">BOMBA</div>
+      </div>
+      <strong id="score-red" class="min-score red hidden">0</strong>
+      <div id="red-roster" class="roster red"></div>
+    </div>
+
+    <!-- Prompt & Barra de Plant/Defuse da Bomba (tecla X) -->
+    <div id="bomb-action-wrap" class="bomb-action-wrap hidden">
+      <div id="bomb-action-label" class="bomb-action-label">Segure <kbd>X</kbd> para plantar a bomba</div>
+      <div class="bomb-progress-bg">
+        <div id="bomb-progress-fill" class="bomb-progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- Banner de fim de rodada / vitória -->
+    <div id="round-banner" class="round-banner hidden">
+      <div id="round-banner-title" class="round-banner-title">RODADA VENCIDA</div>
+      <div id="round-banner-sub" class="round-banner-sub">Time Azul venceu a rodada</div>
+    </div>
+
+    <!-- Topo Direito: Killfeed -->
+    <div id="killfeed" class="killfeed"></div>
+
+    <!-- Indicador direcional de dano (rotacionado para a direção do tiro) -->
+    <div id="damage-indicator" class="damage-indicator">
+      <div class="dmg-arc"></div>
+    </div>
+
+    <!-- Mira central dinâmica + Hitmarker -->
+    <div class="crosshair-wrap">
+      <div class="crosshair" id="crosshair">
+        <span class="ch-line ch-top" id="ch-top"></span>
+        <span class="ch-line ch-bottom" id="ch-bottom"></span>
+        <span class="ch-line ch-left" id="ch-left"></span>
+        <span class="ch-line ch-right" id="ch-right"></span>
+        <span class="ch-dot"></span>
+      </div>
+      <div class="hitmarker" id="hitmarker">
+        <span class="hm-line hm-tl"></span>
+        <span class="hm-line hm-tr"></span>
+        <span class="hm-line hm-bl"></span>
+        <span class="hm-line hm-br"></span>
+      </div>
+      <div id="headshot-badge" class="headshot-badge hidden">HEADSHOT</div>
+    </div>
+
+    <!-- Aviso sutil de recarga -->
+    <div id="reload-prompt" class="reload-prompt hidden">Pressione <kbd>R</kbd> para recarregar</div>
+
+    <!-- Canto inferior esquerdo: Vida limpa (sem caixa pesada) -->
+    <div class="hud-hp-min">
+      <span class="health-cross" aria-hidden="true">+</span>
+      <div id="posture-box" class="stance">
+        <svg id="posture-svg" viewBox="0 0 30 40" width="30" height="40" fill="currentColor">
+          <circle cx="15" cy="6" r="4"/>
+          <path d="M10 12h10l4 11-3 1-3-7v8l4 12h-5l-2-9-3 9H7l5-13v-7l-4 7-3-2z"/>
+        </svg>
+        <span id="posture-label">EM P&Eacute;</span>
+      </div>
+      <div class="hp-number-min" id="hud-hp">100</div>
+      <div class="hp-bar-min-bg">
+        <div class="hp-bar-fill" id="hud-hp-fill"></div>
+      </div>
+      <span class="hidden" id="hud-kills">0</span>
+      <span class="hidden" id="hud-deaths">0</span>
+    </div>
+
+    <!-- Canto inferior direito: ícone da arma ativa + munição limpa -->
+    <div class="hud-ammo-min">
+      <div class="weapon-icon-wrap" id="weapon-icon-wrap">
+        <svg id="icon-long" viewBox="0 0 88 28" width="73" height="24" fill="currentColor">
+          <path d="M1 9h17V6h24V3h13v3h11v3h8l12-3v13L72 15h-9l-2 9h-6l1-10h-9l-3 11-8-3 4-9H18v-2H1z"/>
+        </svg>
+        <svg id="icon-pistol" viewBox="0 0 64 36" width="44" height="24" fill="currentColor">
+          <path d="M6 8h48v8H31l-4 14H17l3-14H6V8zm48 2h5v4h-5v-4z" />
+        </svg>
+        <svg id="icon-knife" class="hidden" viewBox="0 0 64 24" width="46" height="18" fill="currentColor">
+          <path d="M4 10h20v4H4v-4zm20-4h4v12h-4V6zm4 2h22l10 4-10 4H28V8z" />
+        </svg>
+      </div>
+      <div class="ammo-row-min" id="ammo-row-min">
+        <span class="ammo-current-min" id="hud-ammo">30</span>
+        <span class="ammo-sep-min">/</span>
+        <span class="ammo-reserve-min" id="hud-reserve">120</span>
+      </div>
+      <div class="hud-weapon-name" id="hud-weapon-name">M4-T</div>
+      <div class="weapon-shortcut"><kbd>B</kbd> TROCAR ARMA</div>
+      <div class="pending-weapon-badge hidden" id="pending-weapon-badge">Próx. respawn: <strong id="pending-weapon-name">M4-T</strong></div>
+      <div class="reload-bar-bg hidden" id="reload-bar-wrap">
+        <div class="reload-bar-fill" id="reload-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- Barra compacta de slots (1 Primária, 2 Secundária, 3 Faca, G HE, F Tática) -->
+    <div class="hud-slots-bar" id="hud-slots-bar">
+      <div class="slot-chip active" id="slot-primary"><kbd>1</kbd><span id="slot-primary-label">M4-T</span></div>
+      <div class="slot-chip" id="slot-secondary"><kbd>2</kbd><span id="slot-secondary-label">G19</span></div>
+      <div class="slot-chip" id="slot-knife"><kbd>3</kbd><span>FACA</span></div>
+      <div class="slot-chip" id="slot-frag"><kbd>G</kbd><span>HE ×<b id="hud-frag-count">1</b></span></div>
+      <div class="slot-chip" id="slot-tactical"><kbd>F</kbd><span id="slot-tactical-label">FLASH ×<b id="hud-tactical-count">1</b></span></div>
+    </div>
+  </div>
+
+  <!-- Placar (TAB) -->
+  <div id="scoreboard" class="scoreboard-overlay hidden">
+    <div class="scoreboard-card">
+      <div class="scoreboard-header">
+        <div>
+          <span class="eyebrow">PLACAR DA PARTIDA</span>
+          <h2 id="sb-title">ARENA SIMÉTRICA</h2>
+        </div>
+        <div class="sb-meta" id="sb-meta">SOLO • BOTS</div>
+      </div>
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th>JOGADOR</th>
+            <th>TIPO</th>
+            <th>K</th>
+            <th>D</th>
+            <th>K/D</th>
+          </tr>
+        </thead>
+        <tbody id="sb-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tela de Eliminação -->
+  <div id="death-screen" class="overlay-modal hidden">
+    <div class="modal-card death-card">
+      <div class="death-badge">ELIMINADO</div>
+      <h2>Eliminado por <span id="killer-name">Bot</span></h2>
+      <p class="death-stats">
+        Kills: <strong id="death-kills">0</strong> &nbsp;•&nbsp;
+        Deaths: <strong id="death-deaths">0</strong>
+      </p>
+      <button id="btn-respawn" class="btn btn-primary btn-lg">
+        RENASCER AGORA <span id="respawn-countdown"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Menu de Pausa (ESC / Pointer Unlock) -->
+  <div id="pause-menu" class="overlay-modal hidden">
+    <div class="modal-card pause-card">
+      <span class="eyebrow">PARTIDA PAUSADA</span>
+      <h2>ARENA STRIKE</h2>
+      <div class="menu-stack">
+        <button id="btn-resume" class="btn btn-primary btn-lg">CONTINUAR</button>
+        <button id="btn-pause-settings" class="btn btn-secondary">CONFIGURAÇÕES</button>
+        <button id="btn-leave-match" class="btn btn-danger-outline">VOLTAR AO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU PRINCIPAL — ESTRUTURA NATIVA DE FPS (Cantos retos + Operador 3D no centro) -->
+  <div id="main-menu" class="menu-cs2">
+    <div class="cs2-scrim-top"></div>
+    <div class="cs2-scrim-bottom"></div>
+    <div class="nav-scrim-left"></div>
+
+    <!-- Barra superior fina e discreta -->
+    <header class="cs2-topbar">
+      <div class="cs2-topbar-left">
+        <span class="cs2-wordmark"><i></i>STRIKE<b>CORE</b></span>
+        <span class="nav-build-pill">v<span id="menu-version-badge">2.9.0</span></span>
+      </div>
+
+      <nav class="cs2-tabs" aria-label="Atalhos">
+        <button type="button" class="cs2-tab" id="btn-open-loadout">
+          ARMAMENTO
+          <span class="cs2-tab-sub" id="menu-loadout-badge">M4-T</span>
+        </button>
+        <button type="button" class="cs2-tab" id="btn-nav-news-top">
+          NEWS
+        </button>
+      </nav>
+
+      <div class="cs2-topbar-right">
+        <button type="button" class="cs2-icon-btn cs2-mp-btn" id="btn-open-mp" title="Salas Online" aria-label="Salas Online">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+          </svg>
+          <span class="cs2-mp-dot" id="mp-status-badge" title="Status multiplayer">OFFLINE</span>
+        </button>
+        <button type="button" class="cs2-icon-btn" id="btn-menu-profile" title="Perfil do operador" aria-label="Perfil">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4.5 20c0-3.8 3.4-6.5 7.5-6.5s7.5 2.7 7.5 6.5H4.5z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Coluna vertical principal à esquerda (visual reto, estilo FPS nativo) -->
+    <nav class="fps-main-nav" aria-label="Menu Principal">
+      <div class="fps-nav-kicker">ARENA TÁTICA 3D</div>
+      <h1 class="fps-nav-title">STRIKE<span>CORE</span></h1>
+
+      <button type="button" class="fps-nav-btn primary" id="btn-nav-solo">
+        <span class="fps-btn-text">JOGAR SOLO</span>
+        <span class="fps-btn-sub">BOTS • 5X5</span>
+      </button>
+
+      <button type="button" class="fps-nav-btn" id="btn-nav-mp">
+        <span class="fps-btn-text">MULTIPLAYER</span>
+        <span class="fps-btn-sub">PVP ONLINE</span>
+      </button>
+
+      <button type="button" class="fps-nav-btn" id="btn-open-settings">
+        <span class="fps-btn-text">CONFIGURAÇÕES</span>
+        <span class="fps-btn-sub">VÍDEO / ÁUDIO</span>
+      </button>
+
+      <button type="button" class="fps-nav-btn" id="btn-nav-news">
+        <span class="fps-btn-text">NEWS</span>
+        <span class="fps-btn-sub">ATUALIZAÇÕES</span>
+      </button>
+
+      <button type="button" class="fps-nav-btn danger" id="btn-menu-exit">
+        <span class="fps-btn-text">SAIR DO JOGO</span>
+        <span class="fps-btn-sub">EXIT</span>
+      </button>
+    </nav>
+
+    <!-- Etiqueta discreta ao lado do operador (mantém as botas livres) -->
+    <div class="cs2-operator-tag" id="cs2-operator-tag">
+      <span class="cs2-op-stripe blue" id="cs2-op-stripe"></span>
+      <div class="cs2-op-meta">
+        <strong id="menu-nickname-preview">Operador</strong>
+        <span id="cs2-op-sub">TIME AZUL • M4-T</span>
+      </div>
+    </div>
+
+    <div class="cs2-build-line">Arena Strike Tactical Build • Renderer WebGL Three.js</div>
+  </div>
+
+  <!-- SUBMENU: JOGAR SOLO / CAMPANHA -->
+  <div id="solo-menu" class="fps-subscreen hidden">
+    <header class="st-topbar">
+      <div class="st-brand"><i></i><span>JOGAR SOLO / CAMPANHA</span></div>
+      <div class="sub-head-meta">MODOS OFFLINE COM IA</div>
+      <button type="button" class="st-close-btn" data-nav-back="main-menu">
+        <span>VOLTAR</span><kbd>ESC</kbd>
+      </button>
+    </header>
+
+    <main class="fps-subbody">
+      <div class="fps-sub-grid">
+        <div class="fps-mode-list">
+          <button type="button" class="fps-mode-card" id="btn-mode-team-bots">
+            <div class="fps-mode-top">
+              <span class="fps-mode-tag">5X5 • BOTS</span>
+              <span class="fps-mode-play">JOGAR →</span>
+            </div>
+            <h3>Modo Time 5x5 (Bots)</h3>
+            <p>Enfrente o esquadrão rival em combate tático Azul vs Vermelho com bots aliados e inimigos.</p>
+          </button>
+
+          <button type="button" class="fps-mode-card" id="btn-mode-ffa">
+            <div class="fps-mode-top">
+              <span class="fps-mode-tag">FFA • BOTS</span>
+              <span class="fps-mode-play">JOGAR →</span>
+            </div>
+            <h3>Modo Todos contra Todos (Bots)</h3>
+            <p>Cada operador por si. Elimine o máximo de alvos antes do cronômetro zerar.</p>
+          </button>
+
+          <button type="button" class="fps-mode-card disabled" disabled>
+            <div class="fps-mode-top">
+              <span class="fps-mode-tag soon">EM BREVE • EM DESENVOLVIMENTO</span>
+            </div>
+            <h3>Modo Zombie</h3>
+            <p>Sobreviva a hordas crescentes em arenas fechadas com munição limitada e chefes.</p>
+          </button>
+        </div>
+
+        <aside class="fps-side-panel">
+          <div class="st-section-title">AJUSTES RÁPIDOS DA PARTIDA</div>
+
+          <div class="cs2-field">
+            <label for="menu-nick-input">NICKNAME</label>
+            <input id="menu-nick-input" type="text" maxlength="16" placeholder="Operador" />
+          </div>
+
+          <div class="cs2-field">
+            <label for="team-select">TIME PREFERIDO</label>
+            <select id="team-select">
+              <option value="blue">AZUL</option>
+              <option value="red">VERMELHO</option>
+            </select>
+          </div>
+
+          <div class="cs2-field">
+            <label for="bot-diff-select">DIFICULDADE DA IA</label>
+            <select id="bot-diff-select">
+              <option value="easy">FÁCIL</option>
+              <option value="medium" selected>MÉDIO</option>
+              <option value="hard">DIFÍCIL</option>
+            </select>
+          </div>
+
+          <div class="cs2-field">
+            <label for="solo-map-select">MAPA</label>
+            <select id="solo-map-select">
+              <option value="arena">Arena Clássica (48×48m)</option>
+              <option value="warzone">Zona de Guerra (92×92m • Sniper)</option>
+              <option value="building">Edifício / Prédio (2 Andares)</option>
+            </select>
+          </div>
+
+          <div class="cs2-field">
+            <label for="bot-count-select">QUANTIDADE DE BOTS</label>
+            <select id="bot-count-select">
+              <option value="2">2 (Duelo)</option>
+              <option value="4">4 (Padrão)</option>
+              <option value="6">6 (Intenso)</option>
+              <option value="9" selected>9 (5x5 Completo)</option>
+            </select>
+          </div>
+
+          <button type="button" class="fps-side-btn" id="btn-mode-bomb">
+            TREINO MODO BOMBA (BOTS)
+          </button>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- SUBMENU: MULTIPLAYER -->
+  <div id="mp-menu" class="fps-subscreen hidden">
+    <header class="st-topbar">
+      <div class="st-brand"><i></i><span>MULTIPLAYER</span></div>
+      <div class="sub-head-meta">PARTIDAS PVP EM TEMPO REAL</div>
+      <button type="button" class="st-close-btn" data-nav-back="main-menu">
+        <span>VOLTAR</span><kbd>ESC</kbd>
+      </button>
+    </header>
+
+    <main class="fps-subbody">
+      <div class="fps-mp-grid">
+        <button type="button" class="fps-mode-card" id="btn-mode-tdm">
+          <div class="fps-mode-top">
+            <span class="fps-mode-tag blue">5X5 • TDM</span>
+            <span class="fps-mode-play">ABRIR SALAS →</span>
+          </div>
+          <h3>Mata-Mata entre Times (5x5)</h3>
+          <p>Disputa competitiva Azul vs Vermelho em salas PvP online. Ganha o time com mais eliminações.</p>
+        </button>
+
+        <button type="button" class="fps-mode-card" id="btn-mode-bomb-mp">
+          <div class="fps-mode-top">
+            <span class="fps-mode-tag amber">RANKED • S&amp;D</span>
+            <span class="fps-mode-play">ABRIR SALAS →</span>
+          </div>
+          <h3>Modo Ranked (Bomba — estilo CS)</h3>
+          <p>Rodadas táticas com objetivo: plante ou desarme o explosivo nos sites A e B.</p>
+        </button>
+
+        <button type="button" class="fps-mode-card disabled" disabled>
+          <div class="fps-mode-top">
+            <span class="fps-mode-tag soon">EM BREVE • EM DESENVOLVIMENTO</span>
+          </div>
+          <h3>Modo Zombie Coop</h3>
+          <p>Monte um esquadrão online para sobreviver às ondas de infectados em equipe.</p>
+        </button>
+
+        <button type="button" class="fps-mode-card disabled" disabled>
+          <div class="fps-mode-top">
+            <span class="fps-mode-tag soon">EM CRIAÇÃO • PLACEHOLDER</span>
+          </div>
+          <h3>Mata-Mata — Progressão (Gun Game)</h3>
+          <p>A cada eliminação o jogador recebe uma nova arma automaticamente até a faca final.</p>
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <!-- TELA: NEWS / ATUALIZAÇÕES -->
+  <div id="news-screen" class="fps-subscreen hidden">
+    <header class="st-topbar">
+      <div class="st-brand"><i></i><span>NEWS &amp; ATUALIZAÇÕES</span></div>
+      <div class="sub-head-meta">BUILD ATUAL v<span id="news-version-badge">2.9.0</span></div>
+      <button type="button" class="st-close-btn" data-nav-back="main-menu">
+        <span>VOLTAR</span><kbd>ESC</kbd>
+      </button>
+    </header>
+
+    <main class="fps-subbody">
+      <div class="news-wrap">
+        <article class="news-featured">
+          <span class="fps-mode-tag amber">ÚLTIMA ATUALIZAÇÃO • v2.9.0</span>
+          <h2>Revisão Estrutural: Novo Gerenciador de Telas &amp; Menu Nativo FPS</h2>
+          <ul>
+            <li>Corrigido o bug em que fechar um submenu fechava todos os menus e travava o jogo.</li>
+            <li>Adicionado <strong>UI State Manager</strong> com pilha real de navegação e suporte consistente à tecla <strong>ESC</strong>.</li>
+            <li>Menu principal reorganizado em <strong>Jogar Solo</strong>, <strong>Multiplayer</strong>, <strong>Configurações</strong>, <strong>News</strong> e <strong>Sair</strong>.</li>
+            <li>Tela cheia de Configurações com controles reais de <strong>Tela Cheia / Sem Bordas / Janela</strong> no Electron e presets gráficos.</li>
+          </ul>
+        </article>
+
+        <div class="news-roadmap">
+          <div class="st-section-title">PRÓXIMAS ETAPAS</div>
+          <div class="news-item">
+            <strong>ETAPA 2 — Mira (ADS) em todas as armas + Nova Sniper</strong>
+            <span>Luneta com overlay de scope, dano letal bolt-action e mira metálica/óptica funcional no botão direito.</span>
+          </div>
+          <div class="news-item">
+            <strong>ETAPA 3 — Mapa Expandido 5x5 (Padrão Blender)</strong>
+            <span>Rotas longas para Sniper, corredores fechados para SMG/Escopeta, Bomb Sites A e B e otimização de performance.</span>
+          </div>
+          <div class="news-item">
+            <strong>ETAPA 4 — Armamento em Tela Cheia &amp; Modos Novos</strong>
+            <span>Loadout visual com renders 3D, Modo Zombie e Gun Game em planejamento.</span>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Tela Pré-Partida (Escolha de Time + Arma com Foto 3D) -->
+  <div id="prematch-modal" class="overlay-modal hidden">
+    <div class="modal-card prep-card">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">PREPARAÇÃO</span>
+          <h2 id="prematch-title">Escolha Time e Armamento</h2>
+        </div>
+        <button id="btn-close-prematch" class="btn-close" aria-label="Voltar">✕</button>
+      </div>
+
+      <div id="prematch-team-section" class="prep-section">
+        <div class="loadout-label">ESCOLHA SEU TIME</div>
+        <div class="team-pick-row">
+          <button type="button" class="team-pick-btn blue" id="btn-pick-blue">
+            <strong>TIME AZUL</strong>
+            <span id="prematch-blue-count">0 operadores</span>
+          </button>
+          <button type="button" class="team-pick-btn red" id="btn-pick-red">
+            <strong>TIME VERMELHO</strong>
+            <span id="prematch-red-count">0 operadores</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="prep-section">
+        <div class="loadout-label">MAPA</div>
+        <select id="prematch-map-select" class="st-input">
+          <option value="arena">Arena Clássica — Pátio Industrial (48×48m)</option>
+          <option value="warzone">Zona de Guerra — Aberto / Sniper (92×92m)</option>
+          <option value="building">Edifício / Prédio — Interior 2 Andares (60×48m)</option>
+        </select>
+      </div>
+
+      <div class="prep-section">
+        <div class="loadout-label">ARMA PRIMÁRIA (1)</div>
+        <div class="weapon-card-grid" id="prematch-weapon-grid"></div>
+      </div>
+
+      <button id="btn-enter-match" class="btn btn-primary btn-lg full">ENTRAR NA PARTIDA</button>
+    </div>
+  </div>
+
+  <!-- Menu Rápido de Troca de Arma em Partida (Tecla E — aplica ao morrer!) -->
+  <div id="quick-weapon-modal" class="overlay-modal hidden">
+    <div class="modal-card prep-card">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">ARMAMENTO RÁPIDO (B)</span>
+          <h2>Trocar Arma no Próximo Respawn</h2>
+        </div>
+        <button id="btn-close-quick-weapon" class="btn-close" aria-label="Fechar">✕</button>
+      </div>
+      <div class="weapon-card-grid" id="quick-weapon-grid"></div>
+      <p class="prep-hint">A arma escolhida será equipada automaticamente assim que você morrer e renascer.</p>
+    </div>
+  </div>
+
+  <!-- Painel de Armamento / Classes (Loadout & Skins & Mira) -->
+  <div id="loadout-modal" class="overlay-modal hidden">
+    <div class="modal-card loadout-card">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">STRIKECORE • ARSENAL</span>
+          <h2>Armamento &amp; Classes</h2>
+        </div>
+        <button id="btn-close-loadout" class="btn-close" aria-label="Fechar">✕</button>
+      </div>
+
+      <div class="loadout-section">
+        <div class="loadout-label">CLASSES RÁPIDAS</div>
+        <div class="class-grid" id="class-presets-grid"></div>
+      </div>
+
+      <div class="loadout-grid-2">
+        <div class="setting-row">
+          <label for="select-primary">Arma Primária (1)</label>
+          <select id="select-primary">
+            <option value="rifle">M4-T Carbine (Auto • Equilibrada)</option>
+            <option value="ak">AK-47 Vanguard (Auto • Dano Alto)</option>
+            <option value="smg">MPX-9 Vector (Auto • Cadência Alta)</option>
+            <option value="shotgun">M870 Breacher (8 Pellets • Curta Dist.)</option>
+            <option value="sniper">AWP-X Magnum (Bolt-Action • Luneta)</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
+          <label for="select-tactical">Granada Tática (F)</label>
+          <select id="select-tactical">
+            <option value="flash">Flashbang (Cega inimigos)</option>
+            <option value="smoke">Fumaça Tática (Bloqueia visão)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="loadout-section">
+        <div class="loadout-label">SKIN DA ARMA</div>
+        <div class="swatch-row" id="skin-swatches"></div>
+      </div>
+
+      <div class="loadout-grid-2">
+        <div class="loadout-section">
+          <div class="loadout-label">COR DA MIRA</div>
+          <div class="swatch-row" id="crosshair-color-swatches"></div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label-row">
+            <label for="input-ch-size">Tamanho da Mira</label>
+            <span id="ch-size-value">1.0×</span>
+          </div>
+          <input id="input-ch-size" type="range" min="0.6" max="1.8" step="0.1" value="1.0" />
+          <div class="ch-preview-box">
+            <div class="ch-preview" id="ch-preview">
+              <span class="p-top"></span>
+              <span class="p-bot"></span>
+              <span class="p-left"></span>
+              <span class="p-right"></span>
+              <span class="p-dot"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-save-loadout" class="btn btn-primary full">SALVAR ARMAMENTO</button>
+    </div>
+  </div>
+
+  <!-- Painel Multiplayer (Salas / Lobby) -->
+  <div id="mp-modal" class="overlay-modal hidden">
+    <div class="modal-card mp-card">
+      <div class="modal-header">
+        <div>
+          <span class="eyebrow">MULTIPLAYER PVP</span>
+          <h2>Salas em Tempo Real</h2>
+        </div>
+        <button id="btn-close-mp" class="btn-close" aria-label="Fechar">✕</button>
+      </div>
+
+      <div id="mp-offline-banner" class="alert-banner hidden">
+        Servidor Node.js + Socket.io não conectado. Execute <code>npm install && npm start</code> e abra <code>http://localhost:3000</code> para jogar PvP online.
+      </div>
+
+      <div id="mp-error-banner" class="alert-banner error hidden"></div>
+
+      <div class="join-code-row" style="margin-bottom: 12px;">
+        <input id="mp-server-url" type="text" placeholder="URL do servidor (ex: https://xxx.trycloudflare.com ou vazio = local)" autocomplete="off" />
+        <button id="btn-mp-connect-server" class="btn btn-secondary">CONECTAR</button>
+      </div>
+
+      <div class="mp-actions-row">
+        <button id="btn-auto-join" class="btn btn-primary">⚡ Lobby Automático</button>
+        <button id="btn-create-room" class="btn btn-accent">＋ Criar Sala</button>
+      </div>
+
+      <div class="opt-group" style="margin-bottom: 12px;">
+        <label for="mp-mode-select">Modo ao Criar / Entrar no Automático</label>
+        <select id="mp-mode-select">
+          <option value="ffa">Todos contra Todos (FFA)</option>
+          <option value="tdm">PvP 2 Times (TDM)</option>
+          <option value="bomb">Modo Bomba (Plantar &amp; Desarmar)</option>
+        </select>
+      </div>
+
+      <div class="join-code-row">
+        <input id="input-room-code" type="text" maxlength="5" placeholder="CÓDIGO DA SALA (EX: A7K2P)" autocomplete="off" />
+        <button id="btn-join-room" class="btn btn-secondary">ENTRAR</button>
+      </div>
+
+      <div class="rooms-section">
+        <div class="rooms-header">
+          <span>SALAS ATIVAS</span>
+          <button id="btn-refresh-rooms" class="btn-link">↻ Atualizar</button>
+        </div>
+        <div id="rooms-list" class="rooms-list">
+          <div class="rooms-empty">Nenhuma sala ativa no momento. Crie uma ou use o Lobby Automático!</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tela Cheia de Configurações — Estilo Tático FPS (CS2 / R6 / Critical Ops) -->
+  <div id="settings-modal" class="settings-screen hidden">
+    <header class="st-topbar">
+      <div class="st-brand"><i></i><span>CONFIGURAÇÕES</span></div>
+      <nav class="st-tabs" aria-label="Abas de configurações">
+        <button type="button" class="st-tab active" data-st-tab="general">GERAL</button>
+        <button type="button" class="st-tab" data-st-tab="video">VÍDEO / GRÁFICOS</button>
+        <button type="button" class="st-tab" data-st-tab="audio">ÁUDIO &amp; CONTROLES</button>
+      </nav>
+      <button type="button" id="btn-close-settings" class="st-close-btn">
+        <span>VOLTAR</span><kbd>ESC</kbd>
+      </button>
+    </header>
+
+    <main class="st-body">
+      <div class="st-panel-wrap">
+        <!-- ABA: GERAL -->
+        <section class="st-panel active" data-st-panel="general">
+          <div class="st-section-title">PERFIL &amp; CONEXÃO</div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Nickname</strong>
+              <span>Nome exibido no placar, killfeed e menu principal.</span>
+            </div>
+            <div class="st-control">
+              <input id="input-nickname" class="st-input" type="text" maxlength="16" placeholder="Operador" />
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Idioma</strong>
+              <span>Idioma preferido da interface (salvo localmente).</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-lang-group">
+                <button type="button" class="st-seg-btn active" data-lang="pt-BR">PORTUGUÊS (BR)</button>
+                <button type="button" class="st-seg-btn" data-lang="en">ENGLISH</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Servidor Multiplayer</strong>
+              <span>Opcional. Deixe em branco para usar o servidor local padrão.</span>
+            </div>
+            <div class="st-control">
+              <input id="input-server-url" class="st-input" type="text" placeholder="Ex: https://seu-servidor.com ou vazio = local" autocomplete="off" />
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: VÍDEO / GRÁFICOS -->
+        <section class="st-panel" data-st-panel="video">
+          <div class="st-section-title">TELA &amp; RESOLUÇÃO</div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Modo de Tela</strong>
+              <span id="st-display-hint">No app desktop (Electron), aplica imediatamente na janela.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-display-mode-group">
+                <button type="button" class="st-seg-btn" data-display-mode="fullscreen">TELA CHEIA</button>
+                <button type="button" class="st-seg-btn" data-display-mode="borderless">SEM BORDAS</button>
+                <button type="button" class="st-seg-btn active" data-display-mode="windowed">MODO JANELA</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Resolução</strong>
+              <span>Tamanho alvo da janela ou renderização.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-resolution-group">
+                <button type="button" class="st-seg-btn active" data-resolution="1280x720">1280×720</button>
+                <button type="button" class="st-seg-btn" data-resolution="1600x900">1600×900</button>
+                <button type="button" class="st-seg-btn" data-resolution="1920x1080">1920×1080</button>
+                <button type="button" class="st-seg-btn" data-resolution="auto">AUTO</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-section-title st-gap">QUALIDADE GRÁFICA</div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Predefinição Rápida</strong>
+              <span>Ajusta sombras, nitidez, neblina e partículas automaticamente.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-preset-group">
+                <button type="button" class="st-seg-btn" data-preset="low">BAIXO</button>
+                <button type="button" class="st-seg-btn" data-preset="medium">MÉDIO</button>
+                <button type="button" class="st-seg-btn active" data-preset="high">ALTO</button>
+                <button type="button" class="st-seg-btn" data-preset="ultra">ULTRA</button>
+                <button type="button" class="st-seg-btn" data-preset="custom">PERSONALIZADO</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Qualidade de Sombras</strong>
+              <span>Controla sombras solares em tempo real no mapa e personagens.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-shadows-group">
+                <button type="button" class="st-seg-btn" data-shadows="off">DESLIGADO</button>
+                <button type="button" class="st-seg-btn" data-shadows="low">BAIXO</button>
+                <button type="button" class="st-seg-btn active" data-shadows="high">ALTO</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Escala de Renderização (pixelRatio)</strong>
+              <span>Menor = mais FPS. Maior = imagem mais nítida.</span>
+            </div>
+            <div class="st-control st-slider-wrap">
+              <input id="input-pixel-ratio" class="st-range" type="range" min="0.75" max="2.0" step="0.05" value="1.25" />
+              <span class="st-val" id="pixel-ratio-value">1.25×</span>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Antialiasing</strong>
+              <span>Suaviza serrilhado nas bordas (aplica totalmente ao reiniciar).</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-aa-group">
+                <button type="button" class="st-seg-btn active" data-aa="true">ATIVADO</button>
+                <button type="button" class="st-seg-btn" data-aa="false">DESLIGADO</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Distância de Visão (Fog)</strong>
+              <span>Ajusta o alcance antes da neblina atmosférica.</span>
+            </div>
+            <div class="st-control st-slider-wrap">
+              <input id="input-fog-dist" class="st-range" type="range" min="0.4" max="2.0" step="0.05" value="1.15" />
+              <span class="st-val" id="fog-dist-value">115%</span>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Partículas (Poeira / Faíscas)</strong>
+              <span>Efeitos de impacto de tiro, corrida e explosões.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-particles-group">
+                <button type="button" class="st-seg-btn active" data-particles="true">ATIVADO</button>
+                <button type="button" class="st-seg-btn" data-particles="false">DESLIGADO</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Limite de FPS</strong>
+              <span>Trava a taxa máxima de quadros para reduzir uso de GPU/CPU.</span>
+            </div>
+            <div class="st-control">
+              <div class="st-seg" id="st-fps-group">
+                <button type="button" class="st-seg-btn" data-fps="30">30</button>
+                <button type="button" class="st-seg-btn" data-fps="60">60</button>
+                <button type="button" class="st-seg-btn" data-fps="120">120</button>
+                <button type="button" class="st-seg-btn" data-fps="144">144</button>
+                <button type="button" class="st-seg-btn" data-fps="240">240</button>
+                <button type="button" class="st-seg-btn active" data-fps="0">ILIMITADO</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ABA: ÁUDIO & CONTROLES -->
+        <section class="st-panel" data-st-panel="audio">
+          <div class="st-section-title">MIXER DE ÁUDIO</div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Volume Geral</strong>
+              <span>Controla todo o áudio do jogo.</span>
+            </div>
+            <div class="st-control st-slider-wrap">
+              <input id="input-volume" class="st-range" type="range" min="0" max="1" step="0.05" value="0.7" />
+              <span class="st-val" id="volume-value">70%</span>
+            </div>
+          </div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Volume de Tiros / Efeitos</strong>
+              <span>Ajusta a intensidade dos disparos em relação ao restante do som.</span>
+            </div>
+            <div class="st-control st-slider-wrap">
+              <input id="input-sfx-volume" class="st-range" type="range" min="0" max="1" step="0.05" value="1.0" />
+              <span class="st-val" id="sfx-volume-value">100%</span>
+            </div>
+          </div>
+
+          <div class="st-section-title st-gap">CONTROLES &amp; MIRA</div>
+
+          <div class="st-row">
+            <div class="st-label">
+              <strong>Sensibilidade do Mouse</strong>
+              <span>Velocidade de giro em primeira pessoa.</span>
+            </div>
+            <div class="st-control st-slider-wrap">
+              <input id="input-sens" class="st-range" type="range" min="0.25" max="3.0" step="0.05" value="1.0" />
+              <span class="st-val" id="sens-value">1.00×</span>
+            </div>
+          </div>
+
+          <div class="st-section-title st-gap">TECLAS RÁPIDAS</div>
+          <div class="st-binds-grid">
+            <div class="st-bind"><kbd>WASD</kbd><span>Movimentar</span></div>
+            <div class="st-bind"><kbd>SHIFT</kbd><span>Corrida tática</span></div>
+            <div class="st-bind"><kbd>C / CTRL</kbd><span>Agachar / Deslizar</span></div>
+            <div class="st-bind"><kbd>Q / E</kbd><span>Inclinar (Lean)</span></div>
+            <div class="st-bind"><kbd>R</kbd><span>Recarregar</span></div>
+            <div class="st-bind"><kbd>B</kbd><span>Trocar arma (respawn)</span></div>
+            <div class="st-bind"><kbd>1 / 2 / 3</kbd><span>Primária / Pistola / Faca</span></div>
+            <div class="st-bind"><kbd>G / F</kbd><span>Granada HE / Tática</span></div>
+            <div class="st-bind"><kbd>X</kbd><span>Plantar / Desarmar bomba</span></div>
+            <div class="st-bind"><kbd>TAB</kbd><span>Placar</span></div>
+            <div class="st-bind"><kbd>ESC</kbd><span>Pausar / Voltar</span></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="st-footer">
+      <div class="st-status" id="st-status-text">PREDEFINIÇÃO: ALTO • SALVO EM LOCALSTORAGE</div>
+      <div class="st-actions">
+        <button type="button" id="btn-reset-settings" class="st-btn st-btn-ghost">RESTAURAR PADRÕES</button>
+        <button type="button" id="btn-save-settings" class="st-btn st-btn-primary">APLICAR E SALVAR</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast discreto para notificações -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>

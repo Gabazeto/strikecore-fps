@@ -1,0 +1,15 @@
+Modelos de armas — Quaternius, Ultimate Guns Pack (CC0)
+https://quaternius.com/packs/ultimategun.html
+https://github.com/vickyfunk/NotQuiteWonderland/tree/b62d11817270ee10e57a674f34e404c11f369dae/Assets/Ultimate%20Guns%20Pack-glb
+Glock, M4, AKM, MP9 e Pump Shotgun. Escala, eixos, origem e ponto de disparo adaptados.
+
+Disparos — The Free Firearm Sound Library (CC0 1.0)
+Ben Jaszczak, Brian Nelson, Kevin Heras e Matthew Nanney, Still North Media
+https://opengameart.org/content/the-free-firearm-sound-library
+https://github.com/alkhizanah/ironflare/tree/2405d6e66825398961aa85b891424b34aeef89f2/src/client/assets/sounds
+Conversão de OGG para WAV mono, 44,1 kHz
+pistol_shot — gun_nine, Walther PPQ 9 mm
+rifle_shot — gun_liner, AR-15
+ak_shot — gun_brick, AK-47
+smg_shot — gun_buzz, Carl Gustav M45
+shotgun_shot — gun_scatter, Winchester Model 12

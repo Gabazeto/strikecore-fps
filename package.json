@@ -1,0 +1,67 @@
+{
+  "name": "arena-strike-fps",
+  "version": "2.9.0",
+  "description": "Protótipo FPS PvP 3D modular em Three.js + Socket.io empacotado com Electron e Auto-Updater",
+  "author": "Seu Nome <voce@exemplo.com>",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "electron": "electron .",
+    "build": "electron-builder --win",
+    "build:publish": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.arenastrike.fps",
+    "productName": "Arena Strike FPS",
+    "copyright": "Copyright © 2026 Arena Strike",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "build/icon.ico",
+      "public/**/*",
+      "server/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Arena Strike FPS",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "SEU_USUARIO_GITHUB",
+        "repo": "SEU_REPOSITORIO_AQUI",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
