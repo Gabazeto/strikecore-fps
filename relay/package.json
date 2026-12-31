@@ -1,0 +1,11 @@
+{
+  "name": "strikecore-relay",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.cjs"
+  },
+  "dependencies": {
+    "socket.io": "4.8.4"
+  }
+}
